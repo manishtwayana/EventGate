@@ -55,8 +55,8 @@ services:
     command: php artisan reverb:start --host=0.0.0.0 --port=8080
     volumes:
       - .:/var/www/html
-    ports:
-      - "127.0.0.1:8081:8080"   # direct access for debugging; Nginx also proxies /app and /apps
+    # ports:
+    #   - "127.0.0.1:8081:8080"   # direct access for debugging; Nginx also proxies /app and /apps
     depends_on:
       redis:
         condition: service_healthy
