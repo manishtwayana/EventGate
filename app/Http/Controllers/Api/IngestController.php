@@ -93,8 +93,7 @@ class IngestController extends Controller
         try {
             foreach ($source->destinations as $destination) {
                 DeliverWebhookJob::dispatch($event->id, $destination->id)
-                    ->onQueue('deliveries')
-                    ->afterCommit();   // safe if this block is ever wrapped in a transaction
+                    ->onQueue('deliveries');
             }
             EventReceived::dispatch($event);   // ShouldBroadcast, routed to the 'broadcasts' queue
         } catch (\Throwable $e) {
