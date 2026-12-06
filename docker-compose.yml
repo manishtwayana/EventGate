@@ -62,6 +62,24 @@ services:
         condition: service_healthy
     networks:
       - eventgate_net
+  # Runs Laravel's scheduled tasks (e.g. events:redispatch-pending every minute)
+  scheduler:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: eventgate_scheduler
+    restart: unless-stopped
+    command: php artisan schedule:work
+    volumes:
+      - .:/var/www/html
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    networks:
+      - eventgate_net
+
 
   # Vite dev server for Inertia + React (remove if you run npm on the host)
   node:
