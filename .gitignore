@@ -33,3 +33,4 @@ npm-debug.log
 yarn-error.log
 .env.*
 !.env.example
+/storage/inertia-devtools
