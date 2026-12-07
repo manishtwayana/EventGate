@@ -22,6 +22,7 @@ class DemoSeeder extends Seeder
             ['slug' => 'production'],
             ['name' => 'Production', 'owner_id' => $user->id]
         );
+        $workspace->members()->syncWithoutDetaching([$user->id => ['role' => 'owner']]);
 
         $source = Source::firstOrCreate(
             ['workspace_id' => $workspace->id, 'name' => 'Test'],
