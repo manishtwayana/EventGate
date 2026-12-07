@@ -9,6 +9,7 @@ use App\Models\Source;
 use App\Models\User;
 use App\Models\Workspace;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Str;
 use Tests\TestCase;
@@ -80,6 +81,21 @@ class IngestTest extends TestCase
         $this->assertSame('pending', $event->status->value);
 
         Queue::assertPushed(DeliverWebhookJob::class, 1);
+    }
+
+    public function test_repeated_requests_work_with_a_serializing_cache_store(): void
+    {
+        // The default test cache (array) keeps objects as they are and would hide
+        // serialization problems. Production uses Redis, which serializes, so use it here.
+        config(['cache.default' => 'redis']);
+        Cache::forget("source:{$this->source->id}");
+
+        $this->ingest('{"a":1}', 'topsecret', 'cache-' . Str::random(12))->assertStatus(202);
+        // the second request is served from the cached source
+        $this->ingest('{"a":2}', 'topsecret', 'cache-' . Str::random(12))->assertStatus(202);
+
+        Cache::forget("source:{$this->source->id}");
+        $this->assertSame(2, Event::count());
     }
 
     public function test_one_job_is_queued_per_destination(): void
