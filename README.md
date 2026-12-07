@@ -1,6 +1,6 @@
 # EventGate: High-Throughput Webhook & Event Gateway
  
- [![tests](https://github.com/manishtwayana/eventgate/actions/workflows/tests.yml/badge.svg)](https://github.com/manishtwayana/eventgate/actions/workflows/tests.yml)
+ [![tests](https://github.com/manishtwayana/EventGate/actions/workflows/tests.yml/badge.svg)](https://github.com/manishtwayana/EventGate/actions/workflows/tests.yml)
 
 EventGate receives webhooks from third-party services, verifies and stores them, then reliably fans them out to your own servers with retries, rate limiting and a full audit trail. A real-time dashboard lets you inspect every event as it arrives.
  
@@ -67,7 +67,7 @@ Dotted lines (broadcasts and the dashboard) are wired on the backend; the dashbo
 Requirements: Docker and Docker Compose.
  
 ```bash
-git clone https://github.com/manishtwayana/eventgate.git && cd eventgate
+git clone https://github.com/manishtwayana/EventGate.git && cd EventGate
 cp .env.example .env
  
 docker compose up -d --build
