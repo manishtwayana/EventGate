@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Enums\EventStatus;
+use App\Http\Controllers\Concerns\ResolvesWorkspace;
 use App\Events\EventStatusChanged;
 use App\Jobs\DeliverWebhookJob;
 use App\Models\DeliveryAttempt;
@@ -23,6 +24,8 @@ use InvalidArgumentException;
 
 class EventController extends Controller
 {
+    use ResolvesWorkspace;
+
     private const PER_PAGE = 25;
 
     public function index(Request $request, int $workspace): Response
@@ -101,7 +104,8 @@ class EventController extends Controller
             ->with([
                 'source:id,name',
                 'deliveryAttempts' => fn ($query) => $query->orderBy('id'),
-                'deliveryAttempts.destination:id,name,target_url',
+                // deleted destinations keep their name in the delivery history
+                'deliveryAttempts.destination' => fn ($query) => $query->withTrashed()->select('id', 'name', 'target_url', 'deleted_at'),
             ])
             ->findOrFail($event);
 
@@ -188,29 +192,5 @@ class EventController extends Controller
             'workspace' => $current['id'],
             'event'     => $record->id,
         ]);
-    }
-
-    /**
-     * Resolve the workspace through the user's own memberships. A workspace the user
-     * does not belong to returns 404 (not 403), so its existence is not revealed.
-     *
-     * @return array{0: array{id: int, name: string}, 1: Collection}
-     */
-    private function resolveWorkspace(Request $request, int $workspaceId): array
-    {
-        $workspaces = $request->user()->workspaces()
-            ->orderBy('workspaces.name')
-            ->get(['workspaces.id', 'workspaces.name'])
-            ->map(fn (Workspace $workspace) => [
-                'id'   => $workspace->id,
-                'name' => $workspace->name,
-            ])
-            ->values();
-
-        $current = $workspaces->firstWhere('id', $workspaceId);
-
-        abort_if($current === null, 404);
-
-        return [$current, $workspaces];
     }
 }

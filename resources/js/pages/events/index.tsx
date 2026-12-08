@@ -4,6 +4,7 @@ import { LiveIndicator } from '@/components/live-indicator';
 import { NativeSelect } from '@/components/native-select';
 import { StatusBadge } from '@/components/status-badge';
 import { WorkspaceSwitcher } from '@/components/workspace-switcher';
+import { WorkspaceTabs } from '@/components/workspace-tabs';
 import { useWorkspaceChannel } from '@/hooks/use-realtime';
 import {
     EVENT_STATUSES,
@@ -13,6 +14,7 @@ import {
     rowFromReceived,
     timeAgo,
 } from '@/lib/events';
+import { sourcesPath } from '@/lib/sources';
 import type {
     EventRow,
     EventStatus,
@@ -157,6 +159,8 @@ export default function EventsIndex({
         <>
             <Head title="Events" />
             <div className="flex flex-1 flex-col gap-4 p-4">
+                <WorkspaceTabs workspaceId={workspace.id} active="events" />
+
                 <div className="flex flex-wrap items-center justify-between gap-3">
                     <div className="flex items-center gap-3">
                         <h1 className="text-xl font-semibold">Events</h1>
@@ -279,6 +283,14 @@ export default function EventsIndex({
                                 ? 'Try clearing a filter.'
                                 : 'Events appear here as soon as a webhook reaches one of this workspace’s ingest URLs.'}
                         </p>
+                        {!hasFilters && sources.length === 0 && (
+                            <Link
+                                href={sourcesPath(workspace.id)}
+                                className="mt-2 text-sm font-medium underline-offset-4 hover:underline"
+                            >
+                                Create your first source →
+                            </Link>
+                        )}
                     </div>
                 ) : (
                     <div className="overflow-x-auto rounded-xl border">
