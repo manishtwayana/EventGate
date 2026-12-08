@@ -3,15 +3,23 @@
 namespace App\Http\Controllers;
 
 use App\Enums\EventStatus;
+use App\Events\EventStatusChanged;
+use App\Jobs\DeliverWebhookJob;
+use App\Models\DeliveryAttempt;
+use App\Models\Destination;
 use App\Models\Event;
 use App\Models\Source;
 use App\Models\Workspace;
+use App\Support\PayloadSearch;
+use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
 use Inertia\Response;
+use InvalidArgumentException;
 
 class EventController extends Controller
 {
@@ -24,6 +32,7 @@ class EventController extends Controller
         $filters = $request->validate([
             'source' => ['nullable', 'uuid'],
             'status' => ['nullable', Rule::enum(EventStatus::class)],
+            'q'      => ['nullable', 'string', 'max:500'],
         ]);
 
         $sources = Source::where('workspace_id', $current['id'])
@@ -32,10 +41,20 @@ class EventController extends Controller
 
         // The list never loads payloads, headers or raw bodies, so it stays fast
         // even when individual events are large.
-        $page = Event::query()
+        $query = Event::query()
             ->whereIn('source_id', $sources->pluck('id'))
-            ->when($filters['source'] ?? null, fn ($query, $id) => $query->where('source_id', $id))
-            ->when($filters['status'] ?? null, fn ($query, $status) => $query->where('status', $status))
+            ->when($filters['source'] ?? null, fn ($q, $id) => $q->where('source_id', $id))
+            ->when($filters['status'] ?? null, fn ($q, $status) => $q->where('status', $status));
+
+        if (filled($filters['q'] ?? null)) {
+            try {
+                PayloadSearch::apply($query, $filters['q']);
+            } catch (InvalidArgumentException $e) {
+                throw ValidationException::withMessages(['q' => $e->getMessage()]);
+            }
+        }
+
+        $page = $query
             ->selectRaw("events.id, events.source_id, events.idempotency_key, events.status, events.received_at, coalesce(payload->>'type', payload->>'event', payload->>'action') as event_type")
             ->withCount('deliveryAttempts')
             ->orderByDesc('id')
@@ -65,6 +84,7 @@ class EventController extends Controller
             'filters'    => [
                 'source' => $filters['source'] ?? null,
                 'status' => $filters['status'] ?? null,
+                'q'      => $filters['q'] ?? null,
             ],
             'events'     => $events,
             'nextCursor' => $page->nextCursor()?->encode(),
@@ -112,6 +132,61 @@ class EventController extends Controller
                     'attempted_at'     => $attempt->attempted_at->toIso8601String(),
                 ])->values(),
             ],
+        ]);
+    }
+
+    /**
+     * Re-send a failed event to the destinations that never received it.
+     */
+    public function replay(Request $request, int $workspace, string $event): RedirectResponse
+    {
+        [$current] = $this->resolveWorkspace($request, $workspace);
+
+        $record = Event::query()
+            ->whereIn('source_id', Source::where('workspace_id', $current['id'])->select('id'))
+            ->findOrFail($event);
+
+        if ($record->status !== EventStatus::Failed) {
+            throw ValidationException::withMessages(['replay' => 'Only failed events can be replayed.']);
+        }
+
+        // Destinations that already answered with 2xx must not receive it again
+        $succeeded = DeliveryAttempt::where('event_id', $record->id)
+            ->whereBetween('response_status_code', [200, 299])
+            ->pluck('destination_id');
+
+        $destinationIds = Destination::where('source_id', $record->source_id)
+            ->whereNotIn('id', $succeeded)
+            ->pluck('id');
+
+        if ($destinationIds->isEmpty()) {
+            throw ValidationException::withMessages(['replay' => 'This event has no destination left to deliver to.']);
+        }
+
+        // Atomic claim: when two requests race, only one can move the event out of "failed"
+        $claimed = Event::whereKey($record->id)
+            ->where('status', EventStatus::Failed->value)
+            ->update(['status' => EventStatus::Retrying->value]);
+
+        if ($claimed === 0) {
+            throw ValidationException::withMessages(['replay' => 'This event is already being replayed.']);
+        }
+
+        foreach ($destinationIds as $destinationId) {
+            // Continue the numbering, but give the replay a fresh retry budget
+            $used = (int) DeliveryAttempt::where('event_id', $record->id)
+                ->where('destination_id', $destinationId)
+                ->max('attempt_number');
+
+            DeliverWebhookJob::dispatch($record->id, $destinationId, 1, $used)
+                ->onQueue('deliveries');
+        }
+
+        EventStatusChanged::dispatch($record->fresh());   // live update for open dashboards
+
+        return redirect()->route('workspaces.events.show', [
+            'workspace' => $current['id'],
+            'event'     => $record->id,
         ]);
     }
 
