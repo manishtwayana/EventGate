@@ -41,6 +41,20 @@ class Event extends Model
         return $this->hasMany(DeliveryAttempt::class);
     }
 
+    /** Best-effort event name from the common payload keys: "type", "event" or "action". */
+    public function type(): ?string
+    {
+        foreach (['type', 'event', 'action'] as $key) {
+            $value = $this->payload[$key] ?? null;
+
+            if (is_string($value)) {
+                return $value;
+            }
+        }
+
+        return null;
+    }
+
     /**
      * Mark the event delivered once EVERY destination of its source has a 2xx attempt.
      * Never overrides 'failed'. Reads fresh values because parallel jobs update the same row.

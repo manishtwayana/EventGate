@@ -40,6 +40,8 @@ class EventReceived implements ShouldBroadcast
         return [
             'id'              => $this->event->id,
             'source_id'       => $this->event->source_id,
+            'source_name'     => $this->event->source->name,
+            'type'            => $this->event->type(),
             'idempotency_key' => $this->event->idempotency_key,
             'status'          => $this->event->status->value,
             'received_at'     => $this->event->received_at?->toIso8601String(),

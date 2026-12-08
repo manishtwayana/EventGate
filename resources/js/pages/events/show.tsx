@@ -1,5 +1,7 @@
-import { Head, Link } from '@inertiajs/react';
+import { Head, Link, router } from '@inertiajs/react';
+import { LiveIndicator } from '@/components/live-indicator';
 import { StatusBadge } from '@/components/status-badge';
+import { useWorkspaceChannel } from '@/hooks/use-realtime';
 import { eventsPath, formatDateTime } from '@/lib/events';
 import type { EventDetail, WorkspaceSummary } from '@/lib/events';
 import { cn } from '@/lib/utils';
@@ -14,6 +16,15 @@ const codeBlock =
 
 export default function EventShow({ workspace, event }: Props) {
     const headerEntries = Object.entries(event.headers);
+
+    // Refresh this page's data whenever a delivery attempt changes this event
+    useWorkspaceChannel(workspace.id, {
+        onStatusChanged: (change) => {
+            if (change.id === event.id) {
+                router.reload({ only: ['event'] });
+            }
+        },
+    });
 
     return (
         <>
@@ -32,6 +43,7 @@ export default function EventShow({ workspace, event }: Props) {
                             {event.type ?? 'Event'}
                         </h1>
                         <StatusBadge status={event.status} />
+                        <LiveIndicator />
                     </div>
 
                     <dl className="grid gap-x-8 gap-y-2 text-sm sm:grid-cols-2 lg:grid-cols-4">

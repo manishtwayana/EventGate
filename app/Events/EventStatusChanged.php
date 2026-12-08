@@ -33,8 +33,9 @@ class EventStatusChanged implements ShouldBroadcast
     public function broadcastWith(): array
     {
         return [
-            'id'     => $this->event->id,
-            'status' => $this->event->status->value,
+            'id'       => $this->event->id,
+            'status'   => $this->event->status->value,
+            'attempts' => $this->event->deliveryAttempts()->count(),
         ];
     }
 }
