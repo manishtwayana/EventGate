@@ -90,7 +90,7 @@ class EventController extends Controller
             'event'     => [
                 'id'              => $record->id,
                 'status'          => $record->status->value,
-                'type'            => $this->eventType($record->payload),
+                'type'            => $record->type(),
                 'source'          => ['id' => $record->source->id, 'name' => $record->source->name],
                 'idempotency_key' => $record->idempotency_key,
                 'received_at'     => $record->received_at->toIso8601String(),
@@ -137,16 +137,5 @@ class EventController extends Controller
         abort_if($current === null, 404);
 
         return [$current, $workspaces];
-    }
-
-    private function eventType(array $payload): ?string
-    {
-        foreach (['type', 'event', 'action'] as $key) {
-            if (isset($payload[$key]) && is_string($payload[$key])) {
-                return $payload[$key];
-            }
-        }
-
-        return null;
     }
 }

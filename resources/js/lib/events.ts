@@ -47,6 +47,37 @@ export type EventDetail = {
     attempts: AttemptRow[];
 };
 
+/** Broadcast when a webhook arrives (metadata only, never the payload). */
+export type ReceivedPayload = {
+    id: string;
+    source_id: string;
+    source_name: string;
+    type: string | null;
+    idempotency_key: string | null;
+    status: EventStatus;
+    received_at: string;
+};
+
+/** Broadcast after each delivery attempt changes an event. */
+export type StatusPayload = {
+    id: string;
+    status: EventStatus;
+    attempts: number;
+};
+
+export function rowFromReceived(payload: ReceivedPayload): EventRow {
+    return {
+        id: payload.id,
+        status: payload.status,
+        type: payload.type,
+        source_id: payload.source_id,
+        source_name: payload.source_name,
+        idempotency_key: payload.idempotency_key,
+        received_at: payload.received_at,
+        attempts: 0,
+    };
+}
+
 type Query = Record<string, string | undefined>;
 
 export function eventsPath(workspaceId: number, query: Query = {}): string {
