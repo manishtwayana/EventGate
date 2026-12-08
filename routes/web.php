@@ -14,6 +14,9 @@ Route::middleware(['auth'])->group(function () {
         ->group(function () {
             Route::get('events', [EventController::class, 'index'])->name('workspaces.events.index');
             Route::get('events/{event}', [EventController::class, 'show'])->name('workspaces.events.show');
+            Route::post('events/{event}/replay', [EventController::class, 'replay'])
+                ->middleware('throttle:20,1')
+                ->name('workspaces.events.replay');
         });
 });
 

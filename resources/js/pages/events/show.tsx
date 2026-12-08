@@ -1,8 +1,9 @@
-import { Head, Link, router } from '@inertiajs/react';
+import { Head, Link, router, usePage } from '@inertiajs/react';
+import { useState } from 'react';
 import { LiveIndicator } from '@/components/live-indicator';
 import { StatusBadge } from '@/components/status-badge';
 import { useWorkspaceChannel } from '@/hooks/use-realtime';
-import { eventsPath, formatDateTime } from '@/lib/events';
+import { eventsPath, formatDateTime, replayPath } from '@/lib/events';
 import type { EventDetail, WorkspaceSummary } from '@/lib/events';
 import { cn } from '@/lib/utils';
 
@@ -16,6 +17,30 @@ const codeBlock =
 
 export default function EventShow({ workspace, event }: Props) {
     const headerEntries = Object.entries(event.headers);
+    const [replaying, setReplaying] = useState(false);
+    const { errors } = usePage().props as unknown as {
+        errors: Record<string, string>;
+    };
+
+    const replay = () => {
+        if (
+            !window.confirm(
+                'Send this event again to the destinations that have not received it?',
+            )
+        ) {
+            return;
+        }
+
+        router.post(
+            replayPath(workspace.id, event.id),
+            {},
+            {
+                preserveScroll: true,
+                onStart: () => setReplaying(true),
+                onFinish: () => setReplaying(false),
+            },
+        );
+    };
 
     // Refresh this page's data whenever a delivery attempt changes this event
     useWorkspaceChannel(workspace.id, {
@@ -44,7 +69,24 @@ export default function EventShow({ workspace, event }: Props) {
                         </h1>
                         <StatusBadge status={event.status} />
                         <LiveIndicator />
+                        {event.status === 'failed' && (
+                            <button
+                                type="button"
+                                disabled={replaying}
+                                onClick={replay}
+                                className="ml-auto rounded-md border px-3 py-1.5 text-sm font-medium hover:bg-muted disabled:opacity-50"
+                            >
+                                {replaying
+                                    ? 'Replaying…'
+                                    : 'Replay failed deliveries'}
+                            </button>
+                        )}
                     </div>
+                    {errors.replay && (
+                        <p className="text-sm text-red-700 dark:text-red-400">
+                            {errors.replay}
+                        </p>
+                    )}
 
                     <dl className="grid gap-x-8 gap-y-2 text-sm sm:grid-cols-2 lg:grid-cols-4">
                         <div>

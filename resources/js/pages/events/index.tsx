@@ -1,4 +1,4 @@
-import { Head, Link, router } from '@inertiajs/react';
+import { Head, Link, router, usePage } from '@inertiajs/react';
 import { useState } from 'react';
 import { LiveIndicator } from '@/components/live-indicator';
 import { NativeSelect } from '@/components/native-select';
@@ -27,7 +27,11 @@ type Props = {
     workspace: WorkspaceSummary;
     workspaces: WorkspaceSummary[];
     sources: SourceSummary[];
-    filters: { source: string | null; status: EventStatus | null };
+    filters: {
+        source: string | null;
+        status: EventStatus | null;
+        q: string | null;
+    };
     events: EventRow[];
     nextCursor: string | null;
     prevCursor: string | null;
@@ -42,6 +46,19 @@ export default function EventsIndex({
     nextCursor,
     prevCursor,
 }: Props) {
+    const { errors } = usePage().props as unknown as {
+        errors: Record<string, string>;
+    };
+
+    // The search box follows the URL (back button, clear filters, ...)
+    const [term, setTerm] = useState(filters.q ?? '');
+    const [syncedTerm, setSyncedTerm] = useState(filters.q);
+
+    if (filters.q !== syncedTerm) {
+        setSyncedTerm(filters.q);
+        setTerm(filters.q ?? '');
+    }
+
     // Rows start from the server-rendered page and are then updated live.
     const [syncedEvents, setSyncedEvents] = useState(events);
     const [rows, setRows] = useState(events);
@@ -59,6 +76,11 @@ export default function EventsIndex({
 
     useWorkspaceChannel(workspace.id, {
         onReceived: (incoming) => {
+            // Payloads are not broadcast, so search results cannot be matched in the browser
+            if (filters.q) {
+                return;
+            }
+
             const matches =
                 (!filters.source || filters.source === incoming.source_id) &&
                 (!filters.status || filters.status === incoming.status);
@@ -116,8 +138,9 @@ export default function EventsIndex({
     const filterQuery = {
         source: filters.source ?? undefined,
         status: filters.status ?? undefined,
+        q: filters.q ?? undefined,
     };
-    const hasFilters = Boolean(filters.source || filters.status);
+    const hasFilters = Boolean(filters.source || filters.status || filters.q);
 
     const setFilter = (key: 'source' | 'status', value: string) => {
         router.get(
@@ -186,6 +209,53 @@ export default function EventsIndex({
                         )}
                     </div>
                 </div>
+
+                <form
+                    onSubmit={(e) => {
+                        e.preventDefault();
+                        router.get(
+                            eventsPath(workspace.id, {
+                                ...filterQuery,
+                                q: term.trim() || undefined,
+                            }),
+                            {},
+                            { preserveState: true, replace: true },
+                        );
+                    }}
+                    className="flex flex-col gap-1"
+                >
+                    <div className="flex gap-2">
+                        <input
+                            type="search"
+                            value={term}
+                            onChange={(e) => setTerm(e.target.value)}
+                            placeholder="Search payloads, e.g. type=invoice.paid"
+                            aria-label="Search payloads"
+                            className="h-9 w-full max-w-xl rounded-md border border-input bg-transparent px-3 text-sm shadow-xs outline-none focus-visible:ring-2 focus-visible:ring-ring/50 dark:bg-input/30"
+                        />
+                        <button
+                            type="submit"
+                            className="h-9 rounded-md border px-3 text-sm font-medium hover:bg-muted"
+                        >
+                            Search
+                        </button>
+                    </div>
+                    {errors.q ? (
+                        <p className="text-sm text-red-700 dark:text-red-400">
+                            {errors.q}
+                        </p>
+                    ) : (
+                        <p className="text-xs text-muted-foreground">
+                            Match fields with <code>key=value</code> (nested:{' '}
+                            <code>data.object.id=cus_1</code>), or paste a JSON
+                            fragment. Plain text matches an idempotency key or
+                            event ID.
+                            {filters.q
+                                ? ' New events are not added live while a search is active.'
+                                : ''}
+                        </p>
+                    )}
+                </form>
 
                 {newCount > 0 && (
                     <Link

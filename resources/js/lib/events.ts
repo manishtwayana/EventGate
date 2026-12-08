@@ -98,6 +98,10 @@ export function eventPath(workspaceId: number, eventId: string): string {
     return `/workspaces/${workspaceId}/events/${eventId}`;
 }
 
+export function replayPath(workspaceId: number, eventId: string): string {
+    return `/workspaces/${workspaceId}/events/${eventId}/replay`;
+}
+
 export function formatDateTime(iso: string): string {
     return new Date(iso).toLocaleString();
 }

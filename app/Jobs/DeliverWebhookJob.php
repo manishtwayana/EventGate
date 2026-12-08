@@ -32,6 +32,8 @@ class DeliverWebhookJob implements ShouldQueue
         public string $eventId,
         public string $destinationId,
         public int $attempt = 1,
+        // Attempts already recorded by earlier runs (a replay), used only for numbering
+        public int $offset = 0,
     ) {}
 
     public function handle(): void
@@ -68,7 +70,7 @@ class DeliverWebhookJob implements ShouldQueue
                 ->withoutRedirecting()   // a redirect could point at an internal address
                 ->withHeaders(array_merge($destination->custom_headers ?? [], [
                     'X-Gateway-Event-Id' => $event->id,
-                    'X-Gateway-Attempt'  => (string) $this->attempt,
+                    'X-Gateway-Attempt'  => (string) ($this->offset + $this->attempt),
                 ]))
                 ->withBody(
                     $event->raw_body,
@@ -88,7 +90,7 @@ class DeliverWebhookJob implements ShouldQueue
         DeliveryAttempt::create([
             'event_id'             => $event->id,
             'destination_id'       => $destination->id,
-            'attempt_number'       => $this->attempt,
+            'attempt_number'       => $this->offset + $this->attempt,
             'response_status_code' => $status,
             'response_body'        => $body,
             'error_message'        => $error,
@@ -106,7 +108,7 @@ class DeliverWebhookJob implements ShouldQueue
 
             Event::whereKey($event->id)->where('status', '!=', 'failed')->update(['status' => 'retrying']);
 
-            self::dispatch($event->id, $destination->id, $this->attempt + 1)
+            self::dispatch($event->id, $destination->id, $this->attempt + 1, $this->offset)
                 ->onQueue('deliveries')
                 ->delay(now()->addSeconds($delay + random_int(0, 5)));
         } else {
