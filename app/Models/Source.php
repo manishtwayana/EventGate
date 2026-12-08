@@ -6,6 +6,7 @@ use Illuminate\Database\Eloquent\Concerns\HasVersion4Uuids;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Support\Facades\Cache;
 
 class Source extends Model
 {
@@ -17,6 +18,20 @@ class Source extends Model
     ];
 
     protected $hidden = ['signing_secret'];
+
+    protected static function booted(): void
+    {
+        // The ingest endpoint caches source data; changes should apply immediately
+        $forget = fn (Source $source) => Cache::forget("source:{$source->id}");
+
+        static::saved($forget);
+        static::deleted($forget);
+    }
+
+    public function hasSigningSecret(): bool
+    {
+        return $this->getRawOriginal('signing_secret') !== null;
+    }
 
     protected function casts(): array
     {

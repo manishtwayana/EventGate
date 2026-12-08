@@ -38,8 +38,13 @@ class DeliverWebhookJob implements ShouldQueue
 
     public function handle(): void
     {
-        $event = Event::findOrFail($this->eventId);
-        $destination = Destination::findOrFail($this->destinationId);
+        $event = Event::find($this->eventId);
+        $destination = Destination::find($this->destinationId);   // soft-deleted ones are not found
+
+        // The source or destination was deleted after this job was queued
+        if ($event === null || $destination === null) {
+            return;
+        }
 
         // At-least-once safety net: never re-deliver what already succeeded.
         $alreadyDelivered = $event->deliveryAttempts()

@@ -66,17 +66,19 @@ class Event extends Model
             return;
         }
 
-        $totalDestinations = Destination::where('source_id', $this->source_id)->count();
-        if ($totalDestinations === 0) {
+        // Deleted destinations no longer count, and their old successes must not count either
+        $destinationIds = Destination::where('source_id', $this->source_id)->pluck('id');
+        if ($destinationIds->isEmpty()) {
             return;
         }
 
         $delivered = DeliveryAttempt::where('event_id', $this->id)
             ->whereBetween('response_status_code', [200, 299])
+            ->whereIn('destination_id', $destinationIds)
             ->distinct()
             ->count('destination_id');
 
-        if ($delivered >= $totalDestinations) {
+        if ($delivered >= $destinationIds->count()) {
             static::whereKey($this->id)
                 ->where('status', '!=', EventStatus::Failed->value)
                 ->update(['status' => EventStatus::Delivered->value]);

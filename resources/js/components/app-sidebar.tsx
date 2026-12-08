@@ -1,5 +1,5 @@
 import { Link } from '@inertiajs/react';
-import { Activity, FolderGit2 } from 'lucide-react';
+import { Activity, FolderGit2, Inbox } from 'lucide-react';
 import AppLogo from '@/components/app-logo';
 import { NavFooter } from '@/components/nav-footer';
 import { NavMain } from '@/components/nav-main';
@@ -23,12 +23,18 @@ const mainNavItems: NavItem[] = [
         href: dashboard(),
         icon: Activity,
     },
+    {
+        // /sources redirects to the sources page of the current workspace
+        title: 'Sources',
+        href: '/sources',
+        icon: Inbox,
+    },
 ];
 
 const footerNavItems: NavItem[] = [
     {
         title: 'Repository',
-        href: 'https://github.com//EventGate',
+        href: 'https://github.com/manishmonster/EventGate',
         icon: FolderGit2,
     },
 ];
