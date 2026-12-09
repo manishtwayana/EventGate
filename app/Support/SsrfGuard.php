@@ -25,6 +25,11 @@ class SsrfGuard
             throw new InvalidArgumentException('Destination URL must be a valid http(s) URL');
         }
 
+        // Self-hosted installs can opt in to private destinations (see config/gateway.php)
+        if (config('gateway.allow_private_destinations')) {
+            return;
+        }
+
         $ips = filter_var($host, FILTER_VALIDATE_IP)
             ? [$host]
             : (gethostbynamel($host) ?: []);
