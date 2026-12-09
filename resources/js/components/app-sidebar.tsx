@@ -34,7 +34,7 @@ const mainNavItems: NavItem[] = [
 const footerNavItems: NavItem[] = [
     {
         title: 'Repository',
-        href: 'https://github.com/manishmonster/EventGate',
+        href: 'https://github.com/manishtwayana/EventGate',
         icon: FolderGit2,
     },
 ];
