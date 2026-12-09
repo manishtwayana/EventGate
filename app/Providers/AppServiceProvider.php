@@ -58,7 +58,7 @@ class AppServiceProvider extends ServiceProvider
     protected function configureRateLimiting(): void
     {
         RateLimiter::for('ingest', fn (Request $request) =>
-            Limit::perMinute(6000)->by($request->route('sourceUuid') ?? $request->ip())
+            Limit::perMinute((int) config('gateway.ingest_rate_limit_per_minute'))->by($request->route('sourceUuid') ?? $request->ip())
         );
     }
 }
