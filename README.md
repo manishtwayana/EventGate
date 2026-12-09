@@ -1,31 +1,33 @@
 # EventGate: High-Throughput Webhook & Event Gateway
- 
- [![tests](https://github.com/manishtwayana/EventGate/actions/workflows/tests.yml/badge.svg)](https://github.com/manishtwayana/EventGate/actions/workflows/tests.yml)
 
-EventGate receives webhooks from third-party services, verifies and stores them, then reliably fans them out to your own servers with retries, rate limiting and a full audit trail. A real-time dashboard lets you inspect every event as it arrives.
- 
-> **Status:** early development. The infrastructure is in place; features below are tracked in the [Roadmap](#roadmap).
- 
+[![tests](https://github.com/manishtwayana/EventGate/actions/workflows/tests.yml/badge.svg)](https://github.com/manishtwayana/EventGate/actions/workflows/tests.yml)
+
+EventGate receives webhooks from third-party services, verifies and stores them, then reliably fans them out to your own servers with retries, rate limiting and a full audit trail. A real-time dashboard lets you manage sources and destinations, inspect every event as it arrives, search payloads and replay failed deliveries.
+
 ## Features
- 
-**Working today**
- 
-- **Fast ingestion:** `POST /api/v1/ingest/{source_uuid}` verifies the signature, stores the event and returns `202` without doing any outbound work in the request. Unguessable UUID URLs prevent endpoint enumeration.
+
+**Ingestion and delivery**
+
+- **Fast ingestion:** `POST /api/v1/ingest/{source_uuid}` verifies the signature, stores the event and returns `202` without doing any outbound work in the request. Unguessable UUID URLs prevent endpoint enumeration, and each source is rate limited.
 - **Signature verification:** optional HMAC-SHA256 per source (configurable header, constant-time comparison, computed over the raw body).
 - **Idempotency:** a fast Redis check (`SET NX`) rejects duplicates cheaply; a partial unique index on `(source_id, idempotency_key)` in PostgreSQL is the source of truth.
 - **Fan-out:** one source can deliver to many destinations, each with its own custom headers, rate limit and retry budget.
 - **Reliable delivery:** exponential backoff with jitter; retries on timeouts, `5xx`, `408` and `429`; every attempt is recorded. Events that exhaust their retries or hit a permanent error become `failed`, which acts as the dead-letter list.
-- **Searchable payloads:** JSONB storage with a GIN index (`jsonb_path_ops`) for fast containment queries.
-- **SSRF protection:** destination URLs that resolve to private or reserved addresses are blocked, and redirects are not followed.
+- **Replay:** failed events can be re-sent from the dashboard to the destinations that never received them.
+- **Searchable payloads:** JSONB storage with a GIN index (`jsonb_path_ops`) powers payload search.
+- **SSRF protection:** destination URLs that resolve to private or reserved addresses are refused when saved and blocked again at delivery time, and redirects are not followed.
 - **Queue visibility:** Laravel Horizon for monitoring and worker auto-scaling.
- 
-**Planned**
- 
-- Real-time event inspector (Inertia + React) with a live feed over Laravel Reverb
-- Workspace-scoped authentication, payload search and one-click replay of failed events
- 
+
+**Dashboard** (Inertia + React, with accounts, workspaces and a live feed)
+
+- **Event inspector:** newest-first list with cursor pagination, source and status filters, and a detail page with headers, pretty-printed payload, raw body and a delivery timeline (status code, latency, error and response body for every attempt).
+- **Live feed:** new events and status changes stream in over Laravel Reverb without a refresh, with a connection indicator.
+- **Payload search:** match fields with `type=invoice.paid`, nested paths with `data.object.id=cus_123`, combine up to five fields, paste a JSON fragment, or search by idempotency key or event ID (see [Search syntax](#search-syntax)).
+- **Source and destination management:** create sources, copy ingest URLs, set or rotate signing secrets, pause a source, and add, edit or delete destinations with custom headers, retries and rate limits.
+- **Multi-tenant workspaces:** members only ever see their own workspaces. Anything else returns `404`, so the existence of other workspaces is not revealed.
+
 ## Architecture
- 
+
 ```mermaid
 flowchart TD
     A[External provider] -->|POST /api/v1/ingest/source_uuid| B[Ingestion controller]
@@ -43,85 +45,91 @@ flowchart TD
     RT --> Q
     RT -->|max retries exceeded| F[Mark failed - dead-letter list]
     T -->|other 4xx| F
+    F -->|Replay| Q
     OK -.-> W
     F -.-> W
     W -->|WebSocket| UI[Inertia + React dashboard]
 ```
- 
-Dotted lines (broadcasts and the dashboard) are wired on the backend; the dashboard itself is still to be built.
- 
+
 ## Tech stack
- 
+
 | Layer | Technology |
 | --- | --- |
-| Backend | PHP 8.3+, Laravel 13 |
-| Frontend | Inertia.js, React, Tailwind CSS (planned) |
+| Backend | PHP 8.3+, Laravel 13, Laravel Fortify (authentication) |
+| Frontend | Inertia.js 3, React 19, TypeScript, Tailwind CSS 4, Vite (from the Laravel React starter kit) |
 | Database | PostgreSQL 16 (JSONB, GIN) |
 | Queue / cache | Redis 7, Laravel Horizon |
 | Real-time | Laravel Reverb (WebSockets) |
-| Infrastructure | Docker Compose (Nginx, PHP-FPM, Postgres, Redis, Horizon, Reverb, Vite) |
+| Infrastructure | Docker Compose (Nginx, PHP-FPM, Postgres, Redis, Horizon, Reverb, scheduler) |
 | Testing / CI | PHPUnit feature tests, GitHub Actions |
- 
+
 ## Quick start
- 
-Requirements: Docker and Docker Compose.
- 
+
+Requirements: Docker and Docker Compose. PHP and Node are not needed on the host.
+
 ```bash
 git clone https://github.com/manishtwayana/EventGate.git && cd EventGate
 cp .env.example .env
- 
-docker compose up -d --build
+
+docker compose up -d --build app postgres redis
 docker compose exec app composer install
 docker compose exec app php artisan key:generate
 docker compose exec app php artisan migrate
+docker compose exec app php artisan wayfinder:generate --with-form
+
+# build the frontend (Node runs in a container)
+docker compose run --rm node sh -c "npm ci && npm run build"
+
+# start everything else
+docker compose up -d
 ```
- 
-Create a demo workspace, source and destination (demo values only, never use these in production):
- 
-```bash
-docker compose exec app php artisan db:seed --class=DemoSeeder
-```
- 
-It prints the source ID and ingest URL. The demo source signs with the secret `topsecret` and delivers to `https://httpbin.org/post`.
- 
-> All `artisan` and `composer` commands run inside the `app` container. PHP is not needed on the host.
- 
-Open **http://localhost:8081**. The dashboard is not implemented yet; the root page currently serves Laravel’s welcome page.
- 
+
+Open **http://localhost:8081**, register an account, then:
+
+1. Go to **Sources → New source**. Paste the sender's signing secret, or click **Generate**.
+2. On the source page, **Add destination** with a URL that is reachable from the internet (for example a [webhook.site](https://webhook.site) address).
+3. Copy the **ingest URL** and send a test event (see below).
+4. Watch it arrive on the **Events** tab.
+
+For a ready-made demo instead, `docker compose exec app php artisan db:seed --class=DemoSeeder` creates `demo@example.com` (password `password`) with a sample source. Demo values only, never use them in production.
+
+> All `artisan` and `composer` commands run inside the `app` container. After changing PHP code used by queued jobs or broadcasts, restart the long-running workers: `docker compose restart horizon reverb scheduler`.
+
 ### Services and ports
- 
+
 | Service | Purpose | Port |
 | --- | --- | --- |
 | `nginx` | Web entry point; also proxies WebSockets at `/app` and `/apps` | 8081 |
 | `app` | PHP-FPM | internal 9000 |
 | `horizon` | Queue workers; dashboard at `/horizon` | none |
 | `reverb` | WebSocket server, reached through Nginx | internal 8080 |
-| `node` | Vite dev server | 5173 |
+| `scheduler` | Runs scheduled tasks (the pending-event sweeper, every minute) | none |
+| `node` | Frontend tooling, only started on request (`frontend` profile) | 5173 |
 | `postgres` | PostgreSQL 16 | 5432 (localhost only) |
 | `redis` | Queues, cache, rate limiter, idempotency | 6379 (localhost only) |
- 
-Horizon processes three queues: `default`, `deliveries` (outbound webhooks) and `broadcasts` (live-UI events), so slow customer endpoints never delay dashboard updates.
- 
+
+Horizon processes three queues: `default`, `deliveries` (outbound webhooks) and `broadcasts` (live-UI events), so slow customer endpoints never delay dashboard updates. After editing the frontend, rebuild it with `docker compose run --rm node npm run build`.
+
 ### Required `.env` values
- 
+
 ```dotenv
 APP_URL=http://localhost:8081
- 
+
 DB_CONNECTION=pgsql
 DB_HOST=postgres
 DB_PORT=5432
 DB_DATABASE=eventgate
 DB_USERNAME=eventgate
 DB_PASSWORD=change-me
- 
+
 REDIS_CLIENT=phpredis
 REDIS_HOST=redis
 QUEUE_CONNECTION=redis
 CACHE_STORE=redis
 SESSION_DRIVER=redis
- 
+
 BROADCAST_CONNECTION=reverb
- 
+
 # Server side: Laravel publishes to Reverb inside the Docker network
 REVERB_APP_ID=eventgate
 REVERB_APP_KEY=change-me
@@ -129,148 +137,185 @@ REVERB_APP_SECRET=change-me
 REVERB_HOST=reverb
 REVERB_PORT=8080
 REVERB_SCHEME=http
- 
+
 # Browser side: the dashboard connects through Nginx on port 8081
 VITE_REVERB_APP_KEY="${REVERB_APP_KEY}"
 VITE_REVERB_HOST=localhost
 VITE_REVERB_PORT=8081
 VITE_REVERB_SCHEME=http
 ```
- 
-> The server-side `REVERB_*` values point at the `reverb` container, while the browser-side `VITE_REVERB_*` values go through Nginx on port 8081. That keeps the dashboard on a single origin (useful behind a reverse proxy or tunnel). The two must differ, because `localhost` inside the PHP container is the container itself.
- 
+
+> The server-side `REVERB_*` values point at the `reverb` container, while the browser-side `VITE_REVERB_*` values go through Nginx on port 8081. That keeps the dashboard on a single origin (useful behind a reverse proxy or tunnel). The two must differ, because `localhost` inside the PHP container is the container itself. `VITE_*` values are baked in at build time, so rebuild the frontend after changing them.
+
 ## Sending a test webhook
- 
-Use the helper script with the source ID printed by the seeder:
- 
+
+Use the helper script with the source ID shown on the source page:
+
 ```bash
 # New event (unique idempotency key each run)
-bash scripts/send-webhook.sh <source-uuid>
- 
+bash scripts/send-webhook.sh <source-uuid> <secret>
+
 # Same key twice: the second request returns "duplicate"
-bash scripts/send-webhook.sh <source-uuid> topsecret evt_123
-bash scripts/send-webhook.sh <source-uuid> topsecret evt_123
- 
+bash scripts/send-webhook.sh <source-uuid> <secret> evt_123
+bash scripts/send-webhook.sh <source-uuid> <secret> evt_123
+
 # Wrong secret: 401
 bash scripts/send-webhook.sh <source-uuid> wrong
 ```
- 
-Usage: `bash scripts/send-webhook.sh <source-uuid> [secret] [idempotency-key] [base-url]`.
- 
-Or with plain curl:
- 
+
+Usage: `bash scripts/send-webhook.sh <source-uuid> [secret] [idempotency-key] [base-url]`. For a source without a secret, the source page shows a ready-made `curl` command.
+
+Or sign a request by hand:
+
 ```bash
 SOURCE_ID="<source-uuid>"
-SECRET="topsecret"
+SECRET="<your-signing-secret>"
 BODY='{"type":"invoice.paid","id":"evt_123"}'
 SIG=$(printf '%s' "$BODY" | openssl dgst -sha256 -hmac "$SECRET" | sed 's/^.* //')
- 
+
 curl -i -X POST "http://localhost:8081/api/v1/ingest/$SOURCE_ID" \
   -H "Content-Type: application/json" \
   -H "X-Hub-Signature-256: sha256=$SIG" \
   -H "Idempotency-Key: evt_123" \
   -d "$BODY"
 ```
- 
+
 | Response | Meaning |
 | --- | --- |
 | `202` | Accepted and queued for delivery |
 | `200` | Duplicate: this idempotency key was already received |
 | `401` | Missing or invalid signature |
-| `404` | Unknown or inactive source |
+| `404` | Unknown or paused source |
 | `413` | Body larger than 1 MB |
 | `415` | Body is not valid UTF-8 |
 | `422` | `Idempotency-Key` longer than 255 characters |
 | `429` | Ingest rate limit exceeded |
- 
+
+## Search syntax
+
+The search box on the events page accepts:
+
+| Input | Matches |
+| --- | --- |
+| `type=invoice.paid` | one field; dots walk into nested objects (`data.object.id=cus_123`) |
+| `type=invoice.paid currency=usd` | up to five fields, all of which must match |
+| `amount=100` | the number `100` and the string `"100"`; `amount="100"` matches strings only |
+| `name="John Smith"` | quotes keep spaces in a value; `true`, `false` and `null` also work |
+| `{"data":{"status":"failed"}}` | a raw JSON fragment (containment) |
+| `evt_123` | plain text: an idempotency key or event ID, exactly |
+
+Field and JSON searches use PostgreSQL's `@>` containment operator, which the GIN index on `events.payload` accelerates. Searches stay inside the current workspace and combine with the source and status filters.
+
 ## Data model
- 
+
 | Table | Purpose |
 | --- | --- |
 | `workspaces`, `workspace_user`, `users` | Multi-tenant ownership and membership |
 | `sources` | Ingestion endpoints (`/api/v1/ingest/{source_uuid}`), optional encrypted signing secret |
-| `destinations` | Delivery targets with custom headers, per-minute rate limit, max retries |
+| `destinations` | Delivery targets with custom headers, per-minute rate limit, max retries (soft-deleted) |
 | `events` | Immutable log: JSONB `headers` and `payload` (GIN-indexed), original `raw_body`, status |
 | `delivery_attempts` | Audit trail: status code, truncated response body, latency, error |
- 
+
 Public identifiers are random UUIDs (sources, destinations) or ULIDs (events, attempts) to prevent enumeration.
- 
-### Delivery behaviour
- 
+
+## Delivery behaviour
+
 - **Success:** any `2xx` response.
 - **Retried:** network errors, timeouts, `5xx`, `408`, `429`. Backoff: 10s, 60s, 5m, 30m, 2h (plus jitter), up to the destination's `max_retries`.
 - **Not retried:** other `4xx` responses and blocked destinations, which are marked `failed` immediately.
 - **Rate limiting:** when a destination is over its per-minute limit, the job is released back to the queue rather than dropped.
-- **Event status:** `pending` → `retrying` → `delivered` (every destination succeeded) or `failed` (any destination failed permanently).
-- **Dead-letter list:** `failed` events keep every attempt and can be replayed. This is a status, not a separate queue, so it stays searchable.
-- **Recovery:** the `events:redispatch-pending` command re-queues events that were stored but never dispatched, for example if Redis was briefly down.
+- **Event status:** `pending` → `retrying` → `delivered` (every live destination succeeded) or `failed` (any destination failed permanently).
+- **Replay:** a failed event can be replayed from its detail page. It goes only to destinations that never answered with a `2xx`, continues the attempt numbering, gets a fresh retry budget, and is claimed atomically so a double click cannot send it twice.
+- **Recovery:** the `events:redispatch-pending` command, run every minute by the scheduler, re-queues events that were stored but never dispatched (for example if Redis was briefly down).
 - **At-least-once:** an event can occasionally be delivered twice, so receivers should dedupe on the `X-Gateway-Event-Id` header.
- 
+
 ## Design notes
- 
+
 - **The raw body is stored next to the JSONB payload.** JSONB normalizes key order and whitespace, so forwarding re-encoded JSON would break a receiver's own signature check. Deliveries forward the exact bytes received; JSONB is for searching.
 - **Idempotency is checked twice.** Redis rejects most duplicates cheaply, and the PostgreSQL unique index guarantees correctness if Redis is flushed or a race slips through. If the insert fails, the Redis key is released so the sender's retry is not wrongly rejected.
-- **Broadcasts carry metadata only.** Reverb limits message size (about 10 KB) and webhook bodies can reach 1 MB, so the dashboard fetches full payloads on demand.
+- **The ingest hot path caches plain data, never Eloquent models.** Laravel's cache refuses to unserialize arbitrary classes, so a cached model comes back as an incomplete object. The cached entry holds only IDs and flags, and the signing secret stays encrypted inside it. Saving or deleting a source or destination clears the entry immediately.
+- **Broadcasts carry metadata only.** Reverb limits message size and payloads can hold sensitive data, so the dashboard fetches full payloads on demand.
+- **Destinations are soft-deleted.** The delivery history that points at them is part of the audit trail, so it survives. Queued jobs for a deleted destination are dropped quietly, and deleted destinations never count towards an event's status.
+- **Secrets are write-only.** Signing secrets and custom header values are encrypted or kept server-side and never sent to the browser; edit forms show only header names, and a blank value keeps the stored one.
+- **Not-yours means not-found.** Workspaces, sources, destinations and events outside the user's memberships return `404`, not `403`.
 - **Source and destination IDs are fully random v4 UUIDs,** because the source ID is the secret part of the ingest URL.
- 
+
 ## Security notes
- 
+
 - Signatures are verified against the raw request body with `hash_equals`.
 - `Authorization` and `Cookie` headers are never stored.
-- Destination URLs are checked against private, loopback and link-local ranges before every request, and redirects are not followed (SSRF protection).
+- Destination URLs are validated when saved and checked against private, loopback and link-local ranges before every request; redirects are not followed (SSRF protection).
+- Custom headers cannot override headers the HTTP layer or the gateway controls, and values containing line breaks are rejected.
 - Signing secrets are encrypted at rest using Laravel's `encrypted` cast.
+- Private WebSocket channels are authorized against workspace membership.
 - Postgres and Redis ports are bound to `127.0.0.1` in the default Compose file.
+- Registration is open in this build. Before a public deployment, restrict it or make it invite-only, and set `APP_DEBUG=false`.
 
 ## Testing
- 
+
 Tests run against PostgreSQL, not SQLite, because the schema uses JSONB and GIN indexes.
- 
+
 ```bash
 docker compose exec postgres psql -U eventgate -d postgres -c "create database eventgate_test;"
 docker compose exec app php artisan test
 ```
- 
-The suite has 24 feature tests: ingestion (signatures, idempotency, validation, header hygiene) and delivery (retries, backoff, SSRF blocking, multi-destination status rules). GitHub Actions runs it on every push and pull request against real Postgres 16 and Redis 7 services.
- 
+
+The suite has 130 tests (593 assertions) and covers ingestion (signatures, idempotency, validation, header hygiene, the serializing-cache regression), delivery (retries, backoff, SSRF blocking, multi-destination status rules, replay numbering), the dashboard (workspace isolation, filters, payload search, replay, live-broadcast payloads) and source and destination management (validation, secrecy, soft deletes, cache invalidation), plus the starter kit's authentication tests. GitHub Actions runs everything on every push and pull request against real Postgres 16 and Redis 7 services, after building the frontend.
+
 ## Project structure
- 
+
 ```
 app/
-  Http/Controllers/Api/IngestController.php   # verify, dedupe, store, fan out
-  Jobs/DeliverWebhookJob.php                  # delivery, retries, rate limiting
-  Support/SsrfGuard.php                       # blocks private/reserved destinations
+  Http/Controllers/
+    Api/IngestController.php        # verify, dedupe, store, fan out
+    EventController.php             # list, detail, search, replay
+    SourceController.php            # source management
+    DestinationController.php       # destination management
+  Jobs/DeliverWebhookJob.php        # delivery, retries, rate limiting
+  Support/
+    SsrfGuard.php                   # blocks private/reserved destinations
+    PayloadSearch.php               # search box syntax -> jsonb containment
+    CurrentWorkspace.php            # remembers the workspace you last opened
   Console/Commands/RedispatchPendingEvents.php
-  Models/                                     # Workspace, Source, Destination, Event, DeliveryAttempt
-  Events/                                     # EventReceived, EventStatusChanged (broadcasts)
-database/migrations/                          # schema, GIN and partial indexes
-tests/Feature/                                # IngestTest, DeliveryTest
-scripts/send-webhook.sh                       # signed test webhook sender
-docker/nginx/default.conf                     # Nginx, including the Reverb proxy
+  Models/                           # Workspace, Source, Destination, Event, DeliveryAttempt
+  Events/                           # EventReceived, EventStatusChanged (broadcasts)
+database/migrations/                # schema, GIN and partial indexes
+resources/js/
+  pages/events, pages/sources       # Inertia pages
+  hooks/use-realtime.ts             # Reverb channel subscription
+  echo.ts                           # Echo setup and channel authorization
+routes/channels.php                 # workspace channel authorization
+tests/Feature/                      # ingest, delivery, inspector, search, replay, sources, ...
+scripts/send-webhook.sh             # signed test webhook sender
+docker/nginx/default.conf           # Nginx, including the Reverb proxy
 ```
- 
+
 ## Roadmap
- 
-- [x] Docker Compose environment (Nginx, PHP-FPM, Postgres, Redis, Horizon, Reverb)
+
+- [x] Docker Compose environment (Nginx, PHP-FPM, Postgres, Redis, Horizon, Reverb, scheduler)
 - [x] Database schema and models
 - [x] Ingest endpoint with HMAC verification and idempotency
 - [x] Delivery job with retries, backoff and rate limiting
 - [x] SSRF guard for destination URLs
-- [x] Sweeper command for events that were stored but never queued
+- [x] Sweeper for events that were stored but never queued, run on a schedule
 - [x] Feature tests and CI workflow
-- [ ] Run the sweeper on a schedule (scheduler service)
-- [ ] Authentication and workspace scoping
-- [ ] Event inspector (Inertia + React): list, detail, delivery timeline
-- [ ] Live feed over Reverb
-- [ ] JSONB payload search
-- [ ] Manual replay of failed events
-- [ ] Source and destination management UI
+- [x] Authentication and workspace scoping
+- [x] Event inspector (list, detail, delivery timeline)
+- [x] Live feed over Reverb
+- [x] JSONB payload search
+- [x] Manual replay of failed events
+- [x] Source and destination management UI
 - [ ] Load test results (k6) documented below
 - [ ] Monthly partitioning of `events`
- 
+- [ ] Workspace management: create, rename, invite members, and roles with permissions
+- [ ] Invite-only registration for public deployments
+- [ ] Hot-reload development server inside Docker
+- [ ] Retention policy for old events and attempts
+
 ## Performance
- 
-Load-test results will be added here once the ingest path is complete (target tool: k6).
- 
+
+Load-test results will be added here (target tool: k6).
+
 ## License
-A license file has not been added yet. Add the project license before distributing or reusing this code.
  
+MIT
