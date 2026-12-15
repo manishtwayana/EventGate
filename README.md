@@ -305,7 +305,7 @@ docker/nginx/default.conf           # Nginx, including the Reverb proxy
 - [x] JSONB payload search
 - [x] Manual replay of failed events
 - [x] Source and destination management UI
-- [ ] Load test results (k6) documented below
+- [x] Load test results (k6) documented below
 - [ ] Monthly partitioning of `events`
 - [ ] Workspace management: create, rename, invite members, and roles with permissions
 - [ ] Invite-only registration for public deployments
@@ -314,7 +314,18 @@ docker/nginx/default.conf           # Nginx, including the Reverb proxy
 
 ## Performance
 
-Load-test results will be added here (target tool: k6).
+Measured with k6 on a 2-core laptop (Intel i5-5300U, 7 GiB RAM) that also ran k6 itself and every
+service (Nginx, PHP-FPM, PostgreSQL, Redis, Horizon, Reverb), so these numbers are a floor:
+
+- **About 30 webhooks/s** are accepted with p95 ≈ 110 ms while delivery and live updates run
+  concurrently, and at least **60/s** with the background workers paused.
+- A single request takes about 30 ms at best, 40 to 50 ms at the median.
+- **Every event was delivered, with zero failures and zero duplicate attempts**, in every valid run.
+- About 30 ms of CPU per request is framework boot, so persistent PHP workers (Octane) are the
+  largest next lever.
+
+Method, raw tables, caveats and what the load test uncovered: [`docs/performance.md`](docs/performance.md).
+Reproduce it with the scripts in [`loadtest/`](loadtest/README.md).
 
 ## License
  
