@@ -314,84 +314,18 @@ docker/nginx/default.conf           # Nginx, including the Reverb proxy
 
 ## Performance
 
-Benchmarks were run with [k6](https://k6.io/) against a single-host Docker Compose deployment (`nginx`, `app` PHP-FPM, `horizon`, `reverb`, `scheduler`, `postgres` 16, `redis` 7). Because the test host uses a 2-core / 4-thread laptop-class CPU, these numbers reflect a constrained single-node baseline rather than a production ceiling.
+Measured with k6 on a 2-core laptop (Intel i5-5300U, 7 GiB RAM) that also ran k6 itself and every
+service (Nginx, PHP-FPM, PostgreSQL, Redis, Horizon, Reverb), so these numbers are a floor:
 
-## Test Environment
+- **About 30 webhooks/s** are accepted with p95 ≈ 110 ms while delivery and live updates run
+  concurrently, and at least **60/s** with the background workers paused.
+- A single request takes about 30 ms at best, 40 to 50 ms at the median.
+- **Every event was delivered, with zero failures and zero duplicate attempts**, in every valid run.
+- About 30 ms of CPU per request is framework boot, so persistent PHP workers (Octane) are the
+  largest next lever.
 
-- **OS:** Ubuntu 26.04.1 LTS
-- **CPU:** Intel(R) Core(TM) i5-5300U @ 2.30GHz (2 physical cores / 4 logical cores)
-- **RAM:** 7.1 GiB
-- **Stack:** Docker Compose (Nginx, PHP-FPM, Horizon, Reverb, Scheduler, PostgreSQL 16, Redis 7)
-
-## Ingest-Only Benchmarks
-
-Ingest-only runs target `POST /api/v1/ingest/{source_uuid}` (returning `202 Accepted` after signature check, Redis idempotency check, PostgreSQL write, and job dispatch).
-
-| Target RPS | Duration | `http_reqs` (Total / Rate) | `http_req_duration` (avg / med / p90 / p95 / p99) | `dropped_iterations` | `http_req_failed` |
-| --- | --- | --- | --- | --- | --- |
-| 50 RPS | 20s | 1,610 (`34.52/s`) | avg=`1.69s` med=`1.29s` p(90)=`3.74s` p(95)=`3.93s` p(99)=`4.23s` | 115 (`2.47/s`) | `0.00%` |
-| 100 RPS | 60s | 4,330 (`47.40/s`) | avg=`6.22s` med=`7.68s` p(90)=`8.41s` p(95)=`8.48s` p(99)=`8.65s` | 3,020 (`33.06/s`) | `0.00%` |
-| 200 RPS | 60s | 4,404 (`48.02/s`) | avg=`6.93s` med=`7.95s` p(90)=`8.62s` p(95)=`8.97s` p(99)=`9.24s` | 10,195 (`111.16/s`) | `0.00%` |
-| 400 RPS | 120s | 7,327 (`47.97/s`) | avg=`7.70s` med=`8.07s` p(90)=`9.18s` p(95)=`9.40s` p(99)=`9.99s` | 45,772 (`299.67/s`) | `0.00%` |
-
-<details>
-<summary>Raw k6 output (ingest-only runs)</summary>
-
-**50 RPS (20s)**
-```text
-http_req_duration..............: avg=1.69s min=31.55ms med=1.29s max=4.42s p(90)=3.74s p(95)=3.93s p(99)=4.23s
-http_req_failed................: 0.00%  0 out of 1610
-http_reqs......................: 1610   34.51518/s
-dropped_iterations.............: 115    2.46537/s
-```
-
-**100 RPS (60s)**
-```text
-http_req_duration..............: avg=6.22s min=30.42ms med=7.68s max=8.87s p(90)=8.41s p(95)=8.48s p(99)=8.65s
-http_req_failed................: 0.00%  0 out of 4330
-http_reqs......................: 4330   47.40143/s
-dropped_iterations.............: 3020   33.060582/s
-```
-
-**200 RPS (60s)**
-```text
-http_req_duration..............: avg=6.93s min=30.69ms med=7.95s max=9.41s p(90)=8.62s p(95)=8.97s p(99)=9.24s
-http_req_failed................: 0.00%  0 out of 4404
-http_reqs......................: 4404   48.020345/s
-dropped_iterations.............: 10195  111.164264/s
-```
-
-**400 RPS (120s)**
-```text
-http_req_duration..............: avg=7.7s min=31.21ms med=8.07s max=10.28s p(90)=9.18s p(95)=9.4s p(99)=9.99s
-http_req_failed................: 0.00%  0 out of 7327
-http_reqs......................: 7327   47.970652/s
-dropped_iterations.............: 45772  299.674176/s
-```
-
-</details>
-
-## End-to-End Delivery & Queue Drain (100 RPS target, 30s)
-
-Measures simultaneous ingest and outbound webhook delivery via Horizon workers until all queued events finish draining (`drain.sh`).
-
-```text
-http_req_duration..............: avg=9.35s min=32.3ms med=12.64s max=14.54s p(90)=13.96s p(95)=14.14s p(99)=14.33s
-http_req_failed................: 0.00%  0 out of 1912
-http_reqs......................: 1912   28.725505/s
-dropped_iterations.............: 2437   36.613/s
-```
-
-```text
-Waiting for the queue to drain (Ctrl+C to stop)...
-10:02:18  waiting: 0 of 1912
-
-Summary (all load-test events):
- events | delivered | failed | seconds_first_in_to_last_delivered | end_to_end_events_per_second 
----------------------------------------------------------------------------------------------
-   1912 |      1912 |      0 |                               70.0 |                         27.3
-```
-
+Method, raw tables, caveats and what the load test uncovered: [`docs/performance.md`](docs/performance.md).
+Reproduce it with the scripts in [`loadtest/`](loadtest/README.md).
 
 ## License
  
