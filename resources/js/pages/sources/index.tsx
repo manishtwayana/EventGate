@@ -9,9 +9,14 @@ import type { SourceRow } from '@/lib/sources';
 type Props = {
     workspace: WorkspaceSummary;
     sources: SourceRow[];
+    can_manage: boolean;
 };
 
-export default function SourcesIndex({ workspace, sources }: Props) {
+export default function SourcesIndex({
+    workspace,
+    sources,
+    can_manage,
+}: Props) {
     return (
         <>
             <Head title="Sources" />
@@ -26,20 +31,23 @@ export default function SourcesIndex({ workspace, sources }: Props) {
                             GitHub, your own app) sends webhooks to.
                         </p>
                     </div>
-                    <Link
-                        href={newSourcePath(workspace.id)}
-                        className={linkButtonClass('primary')}
-                    >
-                        New source
-                    </Link>
+                    {can_manage && (
+                        <Link
+                            href={newSourcePath(workspace.id)}
+                            className={linkButtonClass('primary')}
+                        >
+                            New source
+                        </Link>
+                    )}
                 </div>
 
                 {sources.length === 0 ? (
                     <div className="flex flex-1 flex-col items-center justify-center gap-1 rounded-xl border border-dashed p-12 text-center">
                         <p className="font-medium">No sources yet</p>
                         <p className="max-w-md text-sm text-muted-foreground">
-                            Create a source to get an ingest URL, then add the
-                            destinations that should receive its events.
+                            {can_manage
+                                ? 'Create a source to get an ingest URL, then add the destinations that should receive its events.'
+                                : 'Ask a workspace owner or admin to create one.'}
                         </p>
                     </div>
                 ) : (
