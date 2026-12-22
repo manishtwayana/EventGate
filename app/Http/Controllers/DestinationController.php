@@ -23,6 +23,7 @@ class DestinationController extends Controller
     public function store(Request $request, int $workspace, string $source): RedirectResponse
     {
         [$current] = $this->resolveWorkspace($request, $workspace);
+        $this->authorizeManage($current);
         $record = $this->findSource($current['id'], $source);
 
         $data = $this->validated($request, creating: true);
@@ -41,6 +42,7 @@ class DestinationController extends Controller
     public function update(Request $request, int $workspace, string $source, string $destination): RedirectResponse
     {
         [$current] = $this->resolveWorkspace($request, $workspace);
+        $this->authorizeManage($current);
         $record = $this->findSource($current['id'], $source);
         $target = $record->destinations()->findOrFail($destination);
 
@@ -61,6 +63,7 @@ class DestinationController extends Controller
     public function destroy(Request $request, int $workspace, string $source, string $destination): RedirectResponse
     {
         [$current] = $this->resolveWorkspace($request, $workspace);
+        $this->authorizeManage($current);
         $record = $this->findSource($current['id'], $source);
 
         // Soft delete: the delivery history that points at it is kept

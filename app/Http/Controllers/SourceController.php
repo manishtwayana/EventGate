@@ -37,6 +37,7 @@ class SourceController extends Controller
 
         return Inertia::render('sources/index', [
             'workspace' => $current,
+            'can_manage' => $this->canManage($current),
             'sources'   => $sources,
         ]);
     }
@@ -44,6 +45,7 @@ class SourceController extends Controller
     public function create(Request $request, int $workspace): Response
     {
         [$current] = $this->resolveWorkspace($request, $workspace);
+        $this->authorizeManage($current);
 
         return Inertia::render('sources/create', ['workspace' => $current]);
     }
@@ -51,6 +53,7 @@ class SourceController extends Controller
     public function store(Request $request, int $workspace): RedirectResponse
     {
         [$current] = $this->resolveWorkspace($request, $workspace);
+        $this->authorizeManage($current);
 
         $data = $request->validate($this->rules());
 
@@ -78,6 +81,7 @@ class SourceController extends Controller
         // Signing secrets and header values are write-only: they are never sent to the browser.
         return Inertia::render('sources/show', [
             'workspace'    => $current,
+            'can_manage'   => $this->canManage($current),
             'source'       => [
                 'id'               => $record->id,
                 'name'             => $record->name,
@@ -105,6 +109,7 @@ class SourceController extends Controller
     public function update(Request $request, int $workspace, string $source): RedirectResponse
     {
         [$current] = $this->resolveWorkspace($request, $workspace);
+        $this->authorizeManage($current);
         $record = $this->findSource($current['id'], $source);
 
         $data = $request->validate($this->rules() + ['clear_secret' => ['sometimes', 'boolean']]);
@@ -136,6 +141,7 @@ class SourceController extends Controller
     public function destroy(Request $request, int $workspace, string $source): RedirectResponse
     {
         [$current] = $this->resolveWorkspace($request, $workspace);
+        $this->authorizeManage($current);
         $record = $this->findSource($current['id'], $source);
 
         // Deleting a source also deletes its events and delivery history

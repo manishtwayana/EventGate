@@ -18,9 +18,15 @@ type Props = {
     workspace: WorkspaceSummary;
     source: SourceDetail;
     destinations: DestinationRow[];
+    can_manage: boolean;
 };
 
-export default function SourceShow({ workspace, source, destinations }: Props) {
+export default function SourceShow({
+    workspace,
+    source,
+    destinations,
+    can_manage,
+}: Props) {
     const [adding, setAdding] = useState(false);
     const [editingId, setEditingId] = useState<string | null>(null);
     const [confirm, setConfirm] = useState('');
@@ -122,6 +128,7 @@ export default function SourceShow({ workspace, source, destinations }: Props) {
                     </details>
                 </section>
 
+                {can_manage && (
                 <section className="flex flex-col gap-3 rounded-xl border p-4">
                     <h2 className="text-base font-semibold">Settings</h2>
                     <form
@@ -247,6 +254,7 @@ export default function SourceShow({ workspace, source, destinations }: Props) {
                         </div>
                     </form>
                 </section>
+                )}
 
                 <section className="flex flex-col gap-3">
                     <div className="flex flex-wrap items-center justify-between gap-2">
@@ -259,7 +267,7 @@ export default function SourceShow({ workspace, source, destinations }: Props) {
                                 to each destination.
                             </p>
                         </div>
-                        {!adding && (
+                        {can_manage && !adding && (
                             <ActionButton
                                 variant="primary"
                                 onClick={() => {
@@ -337,6 +345,7 @@ export default function SourceShow({ workspace, source, destinations }: Props) {
                                                     : ''}
                                             </p>
                                         </div>
+                                        {can_manage && (
                                         <div className="flex gap-2">
                                             <ActionButton
                                                 onClick={() => {
@@ -358,6 +367,7 @@ export default function SourceShow({ workspace, source, destinations }: Props) {
                                                 Delete
                                             </ActionButton>
                                         </div>
+                                        )}
                                     </div>
                                 )}
                             </li>
@@ -365,6 +375,7 @@ export default function SourceShow({ workspace, source, destinations }: Props) {
                     </ul>
                 </section>
 
+                {can_manage && (
                 <section className="flex flex-col gap-3 rounded-xl border border-red-300 p-4 dark:border-red-900">
                     <h2 className="text-base font-semibold">Delete source</h2>
                     <p className="text-sm text-muted-foreground">
@@ -403,6 +414,7 @@ export default function SourceShow({ workspace, source, destinations }: Props) {
                         </ActionButton>
                     </div>
                 </section>
+                )}
             </div>
         </>
     );

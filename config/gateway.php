@@ -28,4 +28,19 @@ return [
 
     'ingest_rate_limit_per_minute' => (int) env('INGEST_RATE_LIMIT_PER_MINUTE', 6000),
 
+    /*
+    |--------------------------------------------------------------------------
+    | Registration mode
+    |--------------------------------------------------------------------------
+    |
+    | open    anyone can create an account
+    | invite  only people holding a valid workspace invitation link can
+    | closed  nobody can; existing users can still accept invitations
+    |
+    | An install without any user can always register its first account.
+    |
+    */
+
+    'registration' => env('REGISTRATION_MODE', 'open'),
+
 ];

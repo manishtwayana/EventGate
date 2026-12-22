@@ -2,17 +2,19 @@ import { Link } from '@inertiajs/react';
 import { eventsPath } from '@/lib/events';
 import { sourcesPath } from '@/lib/sources';
 import { cn } from '@/lib/utils';
+import { settingsPath } from '@/lib/workspaces';
 
 export function WorkspaceTabs({
     workspaceId,
     active,
 }: {
     workspaceId: number;
-    active: 'events' | 'sources';
+    active: 'events' | 'sources' | 'members';
 }) {
     const tabs = [
         { key: 'events', label: 'Events', href: eventsPath(workspaceId) },
         { key: 'sources', label: 'Sources', href: sourcesPath(workspaceId) },
+        { key: 'members', label: 'Members', href: settingsPath(workspaceId) },
     ] as const;
 
     return (
