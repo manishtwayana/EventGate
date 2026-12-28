@@ -298,73 +298,78 @@ docker compose exec postgres psql -U eventgate -d postgres -c "create database e
 docker compose exec app php artisan test
 ```
 
-The suite has 130 tests (593 assertions) and covers ingestion (signatures, idempotency, validation, header hygiene, the serializing-cache regression), delivery (retries, backoff, SSRF blocking, multi-destination status rules, replay numbering), the dashboard (workspace isolation, filters, payload search, replay, live-broadcast payloads) and source and destination management (validation, secrecy, soft deletes, cache invalidation), plus the starter kit's authentication tests. GitHub Actions runs everything on every push and pull request against real Postgres 16 and Redis 7 services, after building the frontend.
+The suite covers ingestion (signatures, idempotency, validation, header hygiene, the serializing-cache regression), delivery (retries, backoff, SSRF blocking, multi-destination status rules, replay numbering), the sweeper, the dashboard (workspace isolation, filters, payload search, replay, live-broadcast payloads), source and destination management (validation, secrecy, soft deletes, cache invalidation), team access (roles, members, invitations, registration modes), plus the starter kit's authentication tests. GitHub Actions runs everything on every push and pull request against real Postgres 16 and Redis 7 services, after building the frontend.
+
+The base test case refuses to run unless the environment is `testing` and the database name ends in `_test`, so a misconfigured run can never wipe real data.
+
+## Performance
+
+Measured with k6 on a 2-core laptop (Intel i5-5300U, 7 GiB RAM) that also ran k6 itself and every service (Nginx, PHP-FPM, PostgreSQL, Redis, Horizon, Reverb), so these numbers are a floor:
+
+- **About 30 webhooks/s** are accepted with p95 ≈ 110 ms while delivery and live updates run concurrently, and at least **60/s** with the background workers paused.
+- A single request takes about 30 ms at best, 40 to 50 ms at the median.
+- **Every event was delivered, with zero failures and zero duplicate attempts**, in every valid run.
+- About 30 ms of CPU per request is framework boot, so persistent PHP workers (Octane) are the largest next lever.
+
+Method, raw tables, caveats and what the load test uncovered: [`docs/performance.md`](docs/performance.md). Reproduce it with the scripts in [`loadtest/`](loadtest/README.md).
 
 ## Project structure
 
 ```
 app/
+  Enums/WorkspaceRole.php            # owner, admin, member
   Http/Controllers/
-    Api/IngestController.php        # verify, dedupe, store, fan out
-    EventController.php             # list, detail, search, replay
-    SourceController.php            # source management
-    DestinationController.php       # destination management
-  Jobs/DeliverWebhookJob.php        # delivery, retries, rate limiting
+    Api/IngestController.php         # verify, dedupe, store, fan out
+    EventController.php              # list, detail, search, replay
+    SourceController.php             # source management
+    DestinationController.php        # destination management
+    WorkspaceController.php          # create, rename, delete, leave, members page
+    MemberController.php             # roles and removal
+    InvitationController.php         # invitation links
+  Http/Middleware/RestrictRegistration.php   # REGISTRATION_MODE
+  Jobs/DeliverWebhookJob.php         # delivery, retries, rate limiting
   Support/
-    SsrfGuard.php                   # blocks private/reserved destinations
-    PayloadSearch.php               # search box syntax -> jsonb containment
-    CurrentWorkspace.php            # remembers the workspace you last opened
+    SsrfGuard.php                    # blocks private/reserved destinations
+    PayloadSearch.php                # search box syntax -> jsonb containment
+    CurrentWorkspace.php             # remembers the workspace you last opened
   Console/Commands/RedispatchPendingEvents.php
-  Models/                           # Workspace, Source, Destination, Event, DeliveryAttempt
-  Events/                           # EventReceived, EventStatusChanged (broadcasts)
-database/migrations/                # schema, GIN and partial indexes
+  Models/                            # Workspace, WorkspaceInvitation, Source, Destination, Event, DeliveryAttempt
+  Events/                            # EventReceived, EventStatusChanged (broadcasts)
+config/gateway.php                   # registration mode, rate limit, private destinations
+database/migrations/                 # schema, GIN and partial indexes
+database/seeders/                    # DemoSeeder, ShowcaseSeeder, LoadTestSeeder
 resources/js/
-  pages/events, pages/sources       # Inertia pages
-  hooks/use-realtime.ts             # Reverb channel subscription
-  echo.ts                           # Echo setup and channel authorization
-routes/channels.php                 # workspace channel authorization
-tests/Feature/                      # ingest, delivery, inspector, search, replay, sources, ...
-scripts/send-webhook.sh             # signed test webhook sender
-docker/nginx/default.conf           # Nginx, including the Reverb proxy
+  pages/                             # events, sources, workspaces, auth
+  hooks/use-realtime.ts              # Reverb channel subscription
+  echo.ts                            # Echo setup and channel authorization
+routes/channels.php                  # workspace channel authorization
+tests/Feature/                       # ingest, delivery, inspector, search, replay, sources, team access, ...
+loadtest/                            # k6 scripts for the load test
+docs/performance.md                  # load-test report
+scripts/send-webhook.sh              # signed test webhook sender
+docker/                              # Nginx (with the Reverb proxy), PHP and load-test settings
 ```
 
 ## Roadmap
 
 - [x] Docker Compose environment (Nginx, PHP-FPM, Postgres, Redis, Horizon, Reverb, scheduler)
-- [x] Database schema and models
+- [x] Database schema, models and migrations
 - [x] Ingest endpoint with HMAC verification and idempotency
 - [x] Delivery job with retries, backoff and rate limiting
 - [x] SSRF guard for destination URLs
 - [x] Sweeper for events that were stored but never queued, run on a schedule
-- [x] Feature tests and CI workflow
 - [x] Authentication and workspace scoping
-- [x] Event inspector (list, detail, delivery timeline)
-- [x] Live feed over Reverb
-- [x] JSONB payload search
-- [x] Manual replay of failed events
+- [x] Event inspector, live feed, payload search and replay
 - [x] Source and destination management UI
-- [x] Load test results (k6) documented below
-- [ ] Monthly partitioning of `events`
-- [ ] Workspace management: create, rename, invite members, and roles with permissions
-- [ ] Invite-only registration for public deployments
-- [ ] Hot-reload development server inside Docker
+- [x] Roles, member management, invitation links and registration modes
+- [x] Feature tests, CI workflow and k6 load test
+- [ ] Email delivery of invitations
+- [ ] Ownership transfer
+- [ ] Persistent PHP workers (Octane) and coalesced live-update broadcasts
 - [ ] Retention policy for old events and attempts
-
-## Performance
-
-Measured with k6 on a 2-core laptop (Intel i5-5300U, 7 GiB RAM) that also ran k6 itself and every
-service (Nginx, PHP-FPM, PostgreSQL, Redis, Horizon, Reverb), so these numbers are a floor:
-
-- **About 30 webhooks/s** are accepted with p95 ≈ 110 ms while delivery and live updates run
-  concurrently, and at least **60/s** with the background workers paused.
-- A single request takes about 30 ms at best, 40 to 50 ms at the median.
-- **Every event was delivered, with zero failures and zero duplicate attempts**, in every valid run.
-- About 30 ms of CPU per request is framework boot, so persistent PHP workers (Octane) are the
-  largest next lever.
-
-Method, raw tables, caveats and what the load test uncovered: [`docs/performance.md`](docs/performance.md).
-Reproduce it with the scripts in [`loadtest/`](loadtest/README.md).
+- [ ] Monthly partitioning of `events`
+- [ ] Hot-reload development server inside Docker
 
 ## License
- 
+
 MIT
