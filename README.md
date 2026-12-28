@@ -4,6 +4,8 @@
 
 EventGate receives webhooks from third-party services, verifies and stores them, then reliably fans them out to your own servers with retries, rate limiting and a full audit trail. A real-time dashboard lets you manage sources and destinations, inspect every event as it arrives, search payloads and replay failed deliveries.
 
+![EventGate live feed: a webhook arrives, is queued and turns Delivered without a page refresh](docs/images/live-feed.gif)
+
 ## Features
 
 **Ingestion and delivery**
@@ -25,6 +27,42 @@ EventGate receives webhooks from third-party services, verifies and stores them,
 - **Payload search:** match fields with `type=invoice.paid`, nested paths with `data.object.id=cus_123`, combine up to five fields, paste a JSON fragment, or search by idempotency key or event ID (see [Search syntax](#search-syntax)).
 - **Source and destination management:** create sources, copy ingest URLs, set or rotate signing secrets, pause a source, and add, edit or delete destinations with custom headers, retries and rate limits.
 - **Multi-tenant workspaces:** members only ever see their own workspaces. Anything else returns `404`, so the existence of other workspaces is not revealed.
+
+## Screenshots
+
+The images below use the sample data created by `DemoSeeder`.
+
+### Event inspector
+
+Newest-first list with source and status filters. The green dot shows the live connection: new events and status changes appear without a refresh.
+
+![Events list with a mix of delivered and failed events](docs/images/events.png)
+
+### Delivery timeline and replay
+
+Every attempt is recorded with its status code, latency and error. This event failed after six attempts (a 503, a timeout, a 500 and so on), with the retries backing off from seconds to hours. A failed event can be replayed to the destinations that never answered with a `2xx`.
+
+![Failed event with six delivery attempts and a Replay button](docs/images/event-detail.png)
+
+### Payload search
+
+Search inside payloads with `key=value` syntax, nested paths such as `data.object.id=cus_1`, or a JSON fragment (see [Search syntax](#search-syntax)). Searches stay inside the workspace and combine with the source and status filters.
+
+![Payload search for type=invoice.paid](docs/images/search.png)
+
+### Sources and destinations
+
+Each source has its own unguessable ingest URL, an optional signing secret, and one or more destinations. One incoming event fans out to every destination, each with its own retry budget.
+
+![Sources list with ingest URLs and destination counts](docs/images/sources.png)
+
+![Source detail with signing settings and two destinations](docs/images/source-detail.png)
+
+### Workspaces and invitations
+
+Workspaces are isolated from each other. Owners and admins manage sources, destinations and people, and invite colleagues with single-use links that expire after 7 days.
+
+![Workspace members and a pending invitation](docs/images/members.png)
 
 ## Architecture
 
